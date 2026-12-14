@@ -5,6 +5,22 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Каталог серіалів</title>
+    <script>
+      // Applies the saved theme before the first paint, so the page never flashes the other theme.
+      // Same rules as ThemeProvider (src/components/theme-provider.tsx): key vite-ui-theme, default "system".
+      (function () {
+        var theme = 'system'
+        try {
+          var stored = localStorage.getItem('vite-ui-theme')
+          if (stored === 'dark' || stored === 'light' || stored === 'system') theme = stored
+        } catch (e) {}
+        if (theme === 'system') theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        var root = document.documentElement
+        root.classList.remove('light', 'dark')
+        root.classList.add(theme)
+        root.style.colorScheme = theme
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
