@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { TvShow } from '@/api/tvmaze'
-import { jsonResponse, makeShow } from '@/test/fixtures'
+import { jsonResponse, makeShow, makeShows } from '@/test/fixtures'
 
 // Stands in for a future bug in the card: the real card, except that the show
 // named "Broken" makes it throw while rendering. App is imported inside the test,
@@ -29,5 +29,66 @@ describe('App with a card that throws while rendering', () => {
     expect(screen.getByRole('heading', { name: 'Каталог серіалів' })).toBeInTheDocument()
     const ourLog = consoleError.mock.calls.find((call) => call[0] === 'Не вдалося показати серіали:')
     expect(ourLog?.[1]).toEqual(expect.objectContaining({ message: 'card bug' }))
+  })
+})
+
+const SEARCH_URL = 'https://api.tvmaze.com/search/shows?q='
+
+/** fetch stub: the catalog gets `catalog`; a search gets results[query] as { score, show } (or none). */
+function stubFetch(catalog: unknown[], results: Record<string, unknown[]>) {
+  jest.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+    const url = String(input)
+    if (!url.startsWith(SEARCH_URL)) return Promise.resolve(jsonResponse(catalog))
+    const shows = results[decodeURIComponent(url.slice(SEARCH_URL.length))] ?? []
+    return Promise.resolve(jsonResponse(shows.map((show) => ({ score: 1, show }))))
+  })
+}
+
+function typeQuery(text: string) {
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Пошук серіалу за назвою' }), { target: { value: text } })
+}
+
+describe('App with a card that throws, when the view changes', () => {
+  it('shows the catalog again after a failed search result is cleared', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    stubFetch(makeShows(20), { broken: [makeShow(101, { name: 'Broken' })] })
+    const { default: App } = await import('./App')
+    render(<App />)
+    expect(await screen.findByText('Show 20')).toBeInTheDocument()
+
+    typeQuery('broken')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не вдалося показати серіали')
+    typeQuery('')
+
+    expect(screen.getByText('Show 20')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the results of the next search after a failed one', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    stubFetch(makeShows(20), { broken: [makeShow(101, { name: 'Broken' })], girls: [makeShow(102, { name: 'Gilmore Girls' })] })
+    const { default: App } = await import('./App')
+    render(<App />)
+    expect(await screen.findByText('Show 20')).toBeInTheDocument()
+
+    typeQuery('broken')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не вдалося показати серіали')
+    typeQuery('girls')
+
+    expect(await screen.findByText('Gilmore Girls')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows search results when the catalog itself failed to render', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    stubFetch([makeShow(1, { name: 'Broken' })], { girls: [makeShow(102, { name: 'Gilmore Girls' })] })
+    const { default: App } = await import('./App')
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не вдалося показати серіали')
+
+    typeQuery('girls')
+
+    expect(await screen.findByText('Gilmore Girls')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
