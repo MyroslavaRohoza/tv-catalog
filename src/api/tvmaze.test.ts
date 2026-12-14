@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals'
-import { fetchShows } from './tvmaze'
+import { fetchShows, searchShows } from './tvmaze'
 import { jsonResponse, makeShow, makeShows } from '@/test/fixtures'
 
 /** fetchShows on a single show built with these overrides; console.warn silenced. */
@@ -243,5 +243,96 @@ describe('fetchShows', () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ shows: [] }))
 
     await expect(fetchShows()).rejects.toThrow('Некоректна відповідь від TVmaze')
+  })
+})
+
+/** Search results in the shape GET /search/shows returns: { score, show }. */
+function searchResults(ids: number[]) {
+  return ids.map((id, i) => ({ score: 1 - i / 10, show: makeShow(id) }))
+}
+
+describe('searchShows', () => {
+  it('requests /search/shows with the query encoded', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([]))
+
+    await searchShows('girls & boys')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.tvmaze.com/search/shows?q=girls%20%26%20boys')
+  })
+
+  it('unwraps { score, show } and keeps the API order', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(searchResults([5, 2, 9])))
+
+    const shows = await searchShows('show')
+
+    expect(shows.map((s) => s.id)).toEqual([5, 2, 9])
+    expect(shows[0]).toEqual({
+      id: 5,
+      name: 'Show 5',
+      premiered: '2013-06-24',
+      rating: { average: 6.6 },
+      image: { medium: 'https://static.tvmaze.com/medium/5.jpg', original: 'https://static.tvmaze.com/original/5.jpg' },
+    })
+  })
+
+  it('returns an empty list when nothing is found', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([]))
+
+    await expect(searchShows('qwertyzxcv')).resolves.toEqual([])
+  })
+
+  it('normalizes fields of the found shows', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(jsonResponse([{ score: 1, show: makeShow(1, { premiered: 2013 as never }) }]))
+
+    const [show] = await searchShows('show')
+
+    expect(show.premiered).toBeNull()
+  })
+
+  it('skips results without a valid show and warns about them', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const broken = [null, { score: 1 }, { score: 1, show: { id: 8 } }]
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([...broken, ...searchResults([1])]))
+
+    const shows = await searchShows('show')
+
+    expect(shows.map((s) => s.id)).toEqual([1])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('пропущено 3 записи')
+  })
+
+  it('passes the abort signal to fetch', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([]))
+    const controller = new AbortController()
+
+    await searchShows('show', controller.signal)
+
+    expect(fetchMock.mock.calls[0][1]).toEqual({ signal: controller.signal })
+  })
+
+  it('throws the same errors as fetchShows', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, { status: 429 }))
+    await expect(searchShows('show')).rejects.toThrow('TVmaze API відповів зі статусом 429')
+
+    jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(searchShows('show')).rejects.toThrow("Немає зв'язку з сервером TVmaze")
+
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html></html>', { status: 200 }))
+    await expect(searchShows('show')).rejects.toThrow('Некоректна відповідь від TVmaze')
+  })
+
+  it('rethrows the abort error unchanged when the request was cancelled', async () => {
+    const controller = new AbortController()
+    const abortError = new DOMException('The operation was aborted.', 'AbortError')
+    jest.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      controller.abort()
+      return Promise.reject(abortError)
+    })
+
+    await expect(searchShows('show', controller.signal)).rejects.toBe(abortError)
   })
 })

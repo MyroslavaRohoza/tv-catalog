@@ -1,4 +1,5 @@
 const API_URL = 'https://api.tvmaze.com/shows?page=0'
+const SEARCH_URL = 'https://api.tvmaze.com/search/shows?q='
 
 export interface TvShow {
   id: number
@@ -9,9 +10,21 @@ export interface TvShow {
 }
 
 export async function fetchShows(limit = 20, signal?: AbortSignal): Promise<TvShow[]> {
+  return toShows(await requestArray(API_URL, signal), limit)
+}
+
+/** Shows whose name matches the query, in the order TVmaze ranks them (by score). */
+export async function searchShows(query: string, signal?: AbortSignal): Promise<TvShow[]> {
+  const results = await requestArray(`${SEARCH_URL}${encodeURIComponent(query)}`, signal)
+  // Each result is { score, show }; one without a show object is passed on as is and skipped by toShows
+  return toShows(results.map((item) => (isObject(item) && isObject(item.show) ? item.show : item)))
+}
+
+/** GET url and return its JSON body, which must be an array; errors are in Ukrainian, an abort is rethrown as is. */
+async function requestArray(url: string, signal?: AbortSignal): Promise<unknown[]> {
   let res: Response
   try {
-    res = await fetch(API_URL, { signal })
+    res = await fetch(url, { signal })
   } catch (err) {
     if (signal?.aborted) throw err
     throw new Error("Немає зв'язку з сервером TVmaze", { cause: err })
@@ -29,6 +42,11 @@ export async function fetchShows(limit = 20, signal?: AbortSignal): Promise<TvSh
   if (!Array.isArray(data)) {
     throw new Error('Некоректна відповідь від TVmaze')
   }
+  return data
+}
+
+/** Keeps the items a card can show (at most limit), normalized, and warns about the rest. */
+function toShows(data: unknown[], limit = Infinity): TvShow[] {
   const records = data.filter(isRecord)
   if (records.length < data.length) {
     const skipped = data.filter((item) => !isRecord(item))
