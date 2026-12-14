@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { fetchShows, searchShows, type TvShow } from '@/api/tvmaze'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { ModeToggle } from '@/components/mode-toggle'
 import { ShowCard } from '@/components/ShowCard'
 import { ShowCardSkeleton } from '@/components/ShowCardSkeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -64,7 +65,10 @@ export default function App() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="mb-6 text-3xl font-bold tracking-tight">Каталог серіалів</h1>
+      <header className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-3xl font-bold tracking-tight">Каталог серіалів</h1>
+        <ModeToggle />
+      </header>
 
       <Input
         type="search"
