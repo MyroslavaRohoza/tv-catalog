@@ -5,6 +5,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ModeToggle } from '@/components/mode-toggle'
 import { ShowCard } from '@/components/ShowCard'
 import { ShowCardSkeleton } from '@/components/ShowCardSkeleton'
+import { ShowDetailsDialog } from '@/components/ShowDetailsDialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
@@ -53,6 +54,16 @@ const isEmpty = (query: string) => query === ''
 
 export default function App() {
   const [query, setQuery] = useState('')
+  // The show whose details are open, kept here rather than in a view: the catalog and the search
+  // results replace each other on their own, and the window must stay until it is closed.
+  const [selected, setSelected] = useState<TvShow | null>(null)
+  // The card button the window was opened from, to put the focus back on it; the search field if it is gone
+  const [opener, setOpener] = useState<HTMLButtonElement | null>(null)
+  const [searchField, setSearchField] = useState<HTMLInputElement | null>(null)
+  const select = (show: TvShow, button: HTMLButtonElement) => {
+    setOpener(button)
+    setSelected(show)
+  }
   const trimmed = query.trim()
   const debounced = useDebouncedValue(trimmed, SEARCH_DELAY_MS, isEmpty)
 
@@ -71,6 +82,7 @@ export default function App() {
       </header>
 
       <Input
+        ref={setSearchField}
         type="search"
         aria-label="Пошук серіалу за назвою"
         placeholder="Пошук за назвою…"
@@ -82,15 +94,44 @@ export default function App() {
       {/* Cleared field: the catalog at once. Until the first search goes out, the catalog stays too.
           A key per view and per query gives each its own ErrorBoundary, so a render error does not outlive its data. */}
       {trimmed === '' || debounced === '' ? (
-        <ShowsView key="catalog" state={catalog} loadingText="Завантаження серіалів…" errorTitle="Не вдалося завантажити серіали" />
+        <ShowsView
+          key="catalog"
+          state={catalog}
+          loadingText="Завантаження серіалів…"
+          errorTitle="Не вдалося завантажити серіали"
+          onSelect={select}
+        />
       ) : (
-        <ShowsView key={`search:${debounced}`} state={search} loadingText="Пошук серіалів…" errorTitle="Не вдалося знайти серіали" />
+        <ShowsView
+          key={`search:${debounced}`}
+          state={search}
+          loadingText="Пошук серіалів…"
+          errorTitle="Не вдалося знайти серіали"
+          onSelect={select}
+        />
       )}
+
+      <ShowDetailsDialog
+        show={selected}
+        onOpenChange={(open) => !open && setSelected(null)}
+        returnFocusTo={opener}
+        fallbackFocus={searchField}
+      />
     </main>
   )
 }
 
-function ShowsView({ state, loadingText, errorTitle }: { state: State; loadingText: string; errorTitle: string }) {
+function ShowsView({
+  state,
+  loadingText,
+  errorTitle,
+  onSelect,
+}: {
+  state: State
+  loadingText: string
+  errorTitle: string
+  onSelect: (show: TvShow, button: HTMLButtonElement) => void
+}) {
   if (state.status === 'loading') {
     return (
       <div className={gridClass} role="status" aria-busy="true">
@@ -128,7 +169,7 @@ function ShowsView({ state, loadingText, errorTitle }: { state: State; loadingTe
     >
       <div className={gridClass}>
         {state.shows.map((show) => (
-          <ShowCard key={show.id} show={show} />
+          <ShowCard key={show.id} show={show} onSelect={onSelect} />
         ))}
       </div>
     </ErrorBoundary>

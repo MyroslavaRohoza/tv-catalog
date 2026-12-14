@@ -3,10 +3,30 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ShowCard } from './ShowCard'
 import { makeShow } from '@/test/fixtures'
 
+const noop = () => {}
+
 describe('ShowCard', () => {
+  it('is a button named after the show that hands this show to onSelect when clicked', () => {
+    const onSelect = jest.fn()
+    const show = makeShow(7, { name: 'Under the Dome' })
+    render(<ShowCard show={show} onSelect={onSelect} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Under the Dome' }))
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(show, screen.getByRole('button', { name: 'Under the Dome' }))
+  })
+
+  it('takes the keyboard focus as a single tab stop', () => {
+    render(<ShowCard show={makeShow(7, { name: 'Under the Dome' })} onSelect={noop} />)
+
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button')).toHaveAttribute('type', 'button')
+  })
+
   it('shows the poster, name, premiere year and rating', () => {
     const { container } = render(
-      <ShowCard
+      <ShowCard onSelect={noop}
         show={makeShow(1, {
           name: 'Under the Dome',
           premiered: '2013-06-24',
@@ -23,40 +43,40 @@ describe('ShowCard', () => {
   })
 
   it('shows the rating with one decimal place', () => {
-    render(<ShowCard show={makeShow(1, { rating: { average: 8 } })} />)
+    render(<ShowCard onSelect={noop} show={makeShow(1, { rating: { average: 8 } })} />)
 
     expect(screen.getByText('8.0')).toBeInTheDocument()
   })
 
   it('shows a rating of 0 as a number, not as missing', () => {
-    render(<ShowCard show={makeShow(1, { rating: { average: 0 } })} />)
+    render(<ShowCard onSelect={noop} show={makeShow(1, { rating: { average: 0 } })} />)
 
     expect(screen.getByText('0.0')).toBeInTheDocument()
     expect(screen.queryByText('Немає рейтингу')).not.toBeInTheDocument()
   })
 
   it('shows a placeholder instead of the poster when there is no image', () => {
-    const { container } = render(<ShowCard show={makeShow(1, { image: null })} />)
+    const { container } = render(<ShowCard onSelect={noop} show={makeShow(1, { image: null })} />)
 
     expect(screen.getByText('Немає зображення')).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
   })
 
   it('shows a placeholder when there is no premiere date', () => {
-    render(<ShowCard show={makeShow(1, { premiered: null })} />)
+    render(<ShowCard onSelect={noop} show={makeShow(1, { premiered: null })} />)
 
     expect(screen.getByText('Рік невідомий')).toBeInTheDocument()
   })
 
   it('shows a placeholder when there is no rating', () => {
-    render(<ShowCard show={makeShow(1, { rating: { average: null } })} />)
+    render(<ShowCard onSelect={noop} show={makeShow(1, { rating: { average: null } })} />)
 
     expect(screen.getByText('Немає рейтингу')).toBeInTheDocument()
   })
 
   it('never prints null or undefined when every optional field is missing', () => {
     const { container } = render(
-      <ShowCard show={makeShow(1, { image: null, premiered: null, rating: { average: null } })} />,
+      <ShowCard onSelect={noop} show={makeShow(1, { image: null, premiered: null, rating: { average: null } })} />,
     )
 
     expect(container.textContent).not.toMatch(/null|undefined|NaN/)
@@ -65,7 +85,7 @@ describe('ShowCard', () => {
   it('swaps a poster that fails to load for the placeholder and logs a warning', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     const { container } = render(
-      <ShowCard
+      <ShowCard onSelect={noop}
         show={makeShow(1, {
           name: 'Under the Dome',
           image: { medium: 'https://static.tvmaze.com/broken.jpg', original: '' },

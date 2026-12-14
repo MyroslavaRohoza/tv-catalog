@@ -48,3 +48,28 @@ export function jsonResponse(body: unknown, init: ResponseInit = { status: 200 }
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+/** One show as the app holds it after normalization (plain-text summary, every field set). */
+export function makeTvShow(id: number, overrides: Partial<TvShow> = {}): TvShow {
+  return {
+    id,
+    name: `Show ${id}`,
+    premiered: '2013-06-24',
+    ended: '2015-09-10',
+    rating: { average: 6.6 },
+    image: {
+      medium: `https://static.tvmaze.com/medium/${id}.jpg`,
+      original: `https://static.tvmaze.com/original/${id}.jpg`,
+    },
+    genres: ['Drama', 'Science-Fiction'],
+    status: 'Ended',
+    language: 'English',
+    network: { name: 'CBS' },
+    webChannel: null,
+    runtime: 60,
+    averageRuntime: 60,
+    summary: 'A small town is cut off from the world.',
+    officialSite: 'https://www.cbs.com/shows/under-the-dome/',
+    ...overrides,
+  }
+}

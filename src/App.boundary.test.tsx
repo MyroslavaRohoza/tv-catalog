@@ -1,6 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { TvShow } from '@/api/tvmaze'
 import { jsonResponse, makeShow, makeShows } from '@/test/fixtures'
 
 // Stands in for a future bug in the card: the real card, except that the show
@@ -9,11 +8,41 @@ import { jsonResponse, makeShow, makeShows } from '@/test/fixtures'
 jest.mock('@/components/ShowCard', () => {
   const actual = jest.requireActual<typeof import('@/components/ShowCard')>('@/components/ShowCard')
   return {
-    ShowCard: (props: { show: TvShow }) => {
+    ShowCard: (props: Parameters<typeof actual.ShowCard>[0]) => {
       if (props.show.name === 'Broken') throw new Error('card bug')
       return actual.ShowCard(props)
     },
   }
+})
+
+// Stands in for a future bug in the details window: the show named "Broken Details" makes it throw.
+jest.mock('@/lib/show-details', () => {
+  const actual = jest.requireActual<typeof import('@/lib/show-details')>('@/lib/show-details')
+  return {
+    ...actual,
+    yearsLabel: (show: Parameters<typeof actual.yearsLabel>[0] & { name?: string }) => {
+      if (show.name === 'Broken Details') throw new Error('details bug')
+      return actual.yearsLabel(show)
+    },
+  }
+})
+
+describe('App with a details window that throws while rendering', () => {
+  it('keeps every card and shows the error inside the window only', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse([makeShow(1), makeShow(2, { name: 'Broken Details' }), makeShow(3)]),
+    )
+    const { default: App } = await import('./App')
+    const { container } = render(<App />)
+    expect(await screen.findByText('Show 3')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Broken Details' }))
+
+    expect(screen.getByRole('dialog', { name: 'Broken Details' })).toHaveTextContent('Не вдалося показати деталі серіалу')
+    expect(container.querySelectorAll('[data-slot="card"]')).toHaveLength(3)
+    expect(screen.queryByText('Не вдалося показати серіали')).not.toBeInTheDocument()
+  })
 })
 
 describe('App with a card that throws while rendering', () => {

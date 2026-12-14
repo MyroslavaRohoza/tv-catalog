@@ -1,15 +1,24 @@
 import { useState } from 'react'
-import { ImageOff, Star } from 'lucide-react'
+import { Star } from 'lucide-react'
 import type { TvShow } from '@/api/tvmaze'
+import { ImagePlaceholder } from '@/components/ImagePlaceholder'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
-export function ShowCard({ show }: { show: TvShow }) {
+/** A show's card; the whole card is one button that hands the show, and itself, to onSelect. */
+export function ShowCard({
+  show,
+  onSelect,
+}: {
+  show: TvShow
+  onSelect: (show: TvShow, button: HTMLButtonElement) => void
+}) {
   const year = show.premiered ? show.premiered.slice(0, 4) : null
   const rating = show.rating?.average ?? null
   const [imageFailed, setImageFailed] = useState(false)
 
   return (
-    <Card className="gap-3 overflow-hidden pt-0 pb-4">
+    // The name is the button: its ::after covers the card, so a click anywhere on it counts and Tab stops once
+    <Card className="relative cursor-pointer gap-3 overflow-hidden pt-0 pb-4 transition-shadow hover:shadow-md has-[button:focus-visible]:border-ring has-[button:focus-visible]:ring-[3px] has-[button:focus-visible]:ring-ring/50">
       {show.image && !imageFailed ? (
         <img
           src={show.image.medium}
@@ -22,13 +31,18 @@ export function ShowCard({ show }: { show: TvShow }) {
           className="aspect-[210/295] w-full object-cover"
         />
       ) : (
-        <div className="flex aspect-[210/295] w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
-          <ImageOff className="size-8" aria-hidden />
-          <span className="text-sm">Немає зображення</span>
-        </div>
+        <ImagePlaceholder className="aspect-[210/295]" />
       )}
       <CardHeader className="gap-1.5 px-4">
-        <CardTitle className="line-clamp-2 leading-snug">{show.name}</CardTitle>
+        <CardTitle className="leading-snug">
+          <button
+            type="button"
+            onClick={(e) => onSelect(show, e.currentTarget)}
+            className="line-clamp-2 cursor-pointer text-left outline-none after:absolute after:inset-0"
+          >
+            {show.name}
+          </button>
+        </CardTitle>
         <CardDescription>{year ?? 'Рік невідомий'}</CardDescription>
       </CardHeader>
       <CardContent className="px-4 text-sm">

@@ -5,8 +5,22 @@ export interface TvShow {
   id: number
   name: string
   premiered: string | null
+  ended: string | null
   rating: { average: number | null }
   image: { medium: string; original: string } | null
+  /** Empty when TVmaze gives none. */
+  genres: string[]
+  status: string | null
+  language: string | null
+  network: { name: string } | null
+  webChannel: { name: string } | null
+  /** Minutes per episode. */
+  runtime: number | null
+  averageRuntime: number | null
+  /** Plain text: tags removed, entities decoded, paragraphs separated by a blank line. */
+  summary: string | null
+  /** An http(s) URL. */
+  officialSite: string | null
 }
 
 export async function fetchShows(limit = 20, signal?: AbortSignal): Promise<TvShow[]> {
@@ -91,10 +105,19 @@ function normalize(raw: RawRecord): { show: TvShow; badFields: string[] } {
     return value
   }
 
-  const premiered = check(
-    'premiered',
-    typeof raw.premiered === 'string' && /^\d{4}-/.test(raw.premiered) ? raw.premiered : null,
-  )
+  const date = (field: string) =>
+    check(field, typeof raw[field] === 'string' && /^\d{4}-/.test(raw[field]) ? raw[field] : null)
+  const text = (field: string) => check(field, isNonBlank(raw[field]) ? raw[field] : null)
+  const minutes = (field: string) => {
+    const value = raw[field]
+    return check(field, typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+  }
+  const channel = (field: string) => {
+    const value = raw[field]
+    return check(field, isObject(value) && isNonBlank(value.name) ? { name: value.name } : null)
+  }
+
+  const premiered = date('premiered')
 
   // The rating is nested: { average: number | null }. Either level may be off.
   const givenAverage = isObject(raw.rating) ? raw.rating.average : raw.rating
@@ -104,15 +127,83 @@ function normalize(raw: RawRecord): { show: TvShow; badFields: string[] } {
     givenAverage,
   )
 
-  const image = check(
-    'image',
-    // An empty src never loads or fails (React drops it), so onError could not show the placeholder
-    isObject(raw.image) && isNonBlank(raw.image.medium)
-      ? { medium: raw.image.medium, original: typeof raw.image.original === 'string' ? raw.image.original : raw.image.medium }
-      : null,
-  )
+  // An empty src never loads or fails (React drops it), so onError could not show the placeholder.
+  // Either size stands in for the other one.
+  const medium = isObject(raw.image) && isNonBlank(raw.image.medium) ? raw.image.medium : null
+  const original = isObject(raw.image) && isNonBlank(raw.image.original) ? raw.image.original : null
+  const image = check('image', medium ?? original ? { medium: (medium ?? original)!, original: (original ?? medium)! } : null)
 
-  return { show: { id: raw.id, name: raw.name, premiered, rating: { average }, image }, badFields }
+  // Genres: the text items of a list; a list with other items keeps its text ones and is reported
+  const genres = Array.isArray(raw.genres) ? raw.genres.filter(isNonBlank) : []
+  if (raw.genres != null && (!Array.isArray(raw.genres) || raw.genres.some((g) => typeof g !== 'string'))) {
+    badFields.push('genres')
+  }
+
+  // A summary that is text but holds no words (say "<p></p>") is simply missing, not malformed
+  const summary =
+    typeof raw.summary === 'string' ? htmlToText(raw.summary) : check<string>('summary', null)
+
+  const show: TvShow = {
+    id: raw.id,
+    name: raw.name,
+    premiered,
+    ended: date('ended'),
+    rating: { average },
+    image,
+    genres,
+    status: text('status'),
+    language: text('language'),
+    network: channel('network'),
+    webChannel: channel('webChannel'),
+    runtime: minutes('runtime'),
+    averageRuntime: minutes('averageRuntime'),
+    summary,
+    officialSite: check('officialSite', isWebUrl(raw.officialSite) ? raw.officialSite : null),
+  }
+  return { show, badFields }
+}
+
+/** An absolute http: or https: URL, so a link never runs javascript: or the like. */
+function isWebUrl(value: unknown): value is string {
+  if (!isNonBlank(value)) return false
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The text of an HTML fragment: tags dropped, entities decoded, runs of spaces collapsed,
+ * <br> as a line break and block elements (<p>, <div>, <li>…) as paragraphs. Null when no text is left.
+ * DOMParser builds an inert document: no scripts run, no images load.
+ */
+function htmlToText(html: string): string | null {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  // A line break in the HTML source is plain whitespace, as in the browser; collapse it first,
+  // so every \n left is one of the breaks inserted below
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    node.nodeValue = node.nodeValue!.replace(/[ \t\n\r\f]+/g, ' ')
+  }
+  doc.querySelectorAll('br').forEach((br) => br.replaceWith('\n'))
+  doc.querySelectorAll('p, div, li, h1, h2, h3, h4, h5, h6, blockquote').forEach((block) => {
+    block.prepend('\n\n')
+    block.append('\n\n')
+  })
+  const text = (doc.body.textContent ?? '')
+    .split(/\n{2,}/)
+    .map((paragraph) =>
+      paragraph
+        .split('\n')
+        .map((line) => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .filter(Boolean)
+    .join('\n\n')
+  return text || null
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -22,8 +22,102 @@ describe('fetchShows field normalization', () => {
       id: 1,
       name: 'Show 1',
       premiered: '2013-06-24',
+      ended: '2015-09-10',
       rating: { average: 6.6 },
       image: { medium: 'https://static.tvmaze.com/m.jpg', original: 'https://static.tvmaze.com/o.jpg' },
+      genres: ['Drama'],
+      status: 'Ended',
+      language: 'English',
+      network: null,
+      webChannel: null,
+      runtime: 60,
+      averageRuntime: 60,
+      summary: 'Summary',
+      officialSite: null,
+    })
+  })
+
+  it('keeps the network, web channel and official site in the expected format', async () => {
+    const show = await fetchOne({
+      network: { id: 2, name: 'CBS', country: { name: 'United States' } },
+      webChannel: { id: 1, name: 'Netflix' },
+      officialSite: 'https://www.cbs.com/shows/under-the-dome/',
+    })
+
+    expect(show.network).toEqual({ name: 'CBS' })
+    expect(show.webChannel).toEqual({ name: 'Netflix' })
+    expect(show.officialSite).toBe('https://www.cbs.com/shows/under-the-dome/')
+  })
+
+  it('turns the HTML summary into plain text with decoded entities and paragraph breaks', async () => {
+    const show = await fetchOne({
+      summary: '<p><b>Under the Dome</b> is the story of a small town &amp; its   people.</p><p>Second<br>line &lt;3</p>',
+    })
+
+    expect(show.summary).toBe('Under the Dome is the story of a small town & its people.\n\nSecond\nline <3')
+  })
+
+  it('treats a line break in the HTML source as a space, as the browser does', async () => {
+    const show = await fetchOne({ summary: '<p>A small town\nis cut off.</p>\n<p>Second\r\n  paragraph<br>\nnext line</p>' })
+
+    expect(show.summary).toBe('A small town is cut off.\n\nSecond paragraph\nnext line')
+  })
+
+  it.each([
+    ['empty paragraphs', '<p></p>'],
+    ['only spaces', '  <p> &nbsp; </p> '],
+    ['an empty string', ''],
+  ])('treats a summary of %s as missing', async (_label, summary) => {
+    expect((await fetchOne({ summary })).summary).toBeNull()
+  })
+
+  it('keeps only the text genres, and an absent genre list is an empty one', async () => {
+    expect((await fetchOne({ genres: ['Drama', ' ', 'Thriller'] })).genres).toEqual(['Drama', 'Thriller'])
+    expect((await fetchOne({ genres: null })).genres).toEqual([])
+  })
+
+  it.each([
+    ['ended', 2015, null],
+    ['ended', 'later', null],
+    ['status', 5, null],
+    ['status', '  ', null],
+    ['language', { name: 'English' }, null],
+    ['genres', 'Drama', []],
+    ['genres', ['Drama', 7], ['Drama']],
+    ['network', 'CBS', null],
+    ['network', { name: '' }, null],
+    ['webChannel', { id: 1 }, null],
+    ['runtime', '60', null],
+    ['runtime', 0, null],
+    ['runtime', true, null],
+    ['averageRuntime', -5, null],
+    ['summary', { text: 'x' }, null],
+    ['officialSite', 'javascript:alert(1)', null],
+    ['officialSite', 'not a url', null],
+    ['officialSite', 42, null],
+  ])('treats %s given as %p as missing and warns about it', async (field, value, expected) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([{ ...makeShow(1), [field]: value }]))
+
+    const [show] = await fetchShows()
+
+    expect(show[field as keyof typeof show]).toEqual(expected)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][1]).toEqual([{ id: 1, fields: [field] }])
+  })
+
+  it('uses the medium image when there is no original, and the original when there is no medium', async () => {
+    expect((await fetchOne({ image: { medium: 'https://m.jpg', original: null } })).image).toEqual({
+      medium: 'https://m.jpg',
+      original: 'https://m.jpg',
+    })
+    expect((await fetchOne({ image: { original: 'https://o.jpg' } })).image).toEqual({
+      medium: 'https://o.jpg',
+      original: 'https://o.jpg',
+    })
+    expect((await fetchOne({ image: { medium: '   ', original: 'https://o.jpg' } })).image).toEqual({
+      medium: 'https://o.jpg',
+      original: 'https://o.jpg',
     })
   })
 
@@ -49,10 +143,10 @@ describe('fetchShows field normalization', () => {
 
   it.each([
     ['a text instead of the image object', 'https://static.tvmaze.com/m.jpg'],
-    ['an image with a numeric medium URL', { medium: 5, original: 'x' }],
-    ['an image without a medium URL', { original: 'https://static.tvmaze.com/o.jpg' }],
-    ['an image with an empty medium URL', { medium: '', original: '' }],
-    ['an image with a blank medium URL', { medium: '   ', original: 'https://static.tvmaze.com/o.jpg' }],
+    ['an image with numeric URLs', { medium: 5, original: 6 }],
+    ['an image without any URL', {}],
+    ['an image with empty URLs', { medium: '', original: '' }],
+    ['an image with blank URLs', { medium: '   ', original: ' ' }],
   ])('treats %s as a missing image', async (_label, image) => {
     expect((await fetchOne({ image })).image).toBeNull()
   })
@@ -99,7 +193,23 @@ describe('fetchShows field normalization', () => {
   it('does not warn about fields that are simply missing', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse([makeShow(1, { premiered: null, rating: { average: null }, image: null })]),
+      jsonResponse([
+        makeShow(1, {
+          premiered: null,
+          ended: null,
+          rating: { average: null },
+          image: null,
+          genres: [],
+          status: null,
+          language: null,
+          network: null,
+          webChannel: null,
+          runtime: null,
+          averageRuntime: null,
+          summary: null,
+          officialSite: null,
+        }),
+      ]),
     )
 
     await fetchShows()
@@ -267,12 +377,16 @@ describe('searchShows', () => {
     const shows = await searchShows('show')
 
     expect(shows.map((s) => s.id)).toEqual([5, 2, 9])
-    expect(shows[0]).toEqual({
+    expect(shows[0]).toMatchObject({
       id: 5,
       name: 'Show 5',
       premiered: '2013-06-24',
       rating: { average: 6.6 },
       image: { medium: 'https://static.tvmaze.com/medium/5.jpg', original: 'https://static.tvmaze.com/original/5.jpg' },
+      // The detail fields come with the search result too, no extra request needed
+      genres: ['Drama'],
+      status: 'Ended',
+      summary: 'Summary',
     })
   })
 
